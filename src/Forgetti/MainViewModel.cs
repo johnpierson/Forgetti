@@ -167,13 +167,24 @@ internal enum StatusKind
 internal sealed class MainViewModel : ObservableObject
 {
     private readonly Func<bool> _isRevitRunning;
+    private readonly Func<IReadOnlyList<RevitInstall>> _discover;
     private bool _isRevitRunning_;
     private string _statusMessage = string.Empty;
     private StatusKind _statusKind;
 
     public MainViewModel(Func<bool> isRevitRunning)
+        : this(isRevitRunning, RevitInstall.Discover)
+    {
+    }
+
+    /// <summary>
+    /// Takes the discovery as well, so tests can point the view model at temporary files
+    /// instead of the real Revit.ini files under %AppData%.
+    /// </summary>
+    internal MainViewModel(Func<bool> isRevitRunning, Func<IReadOnlyList<RevitInstall>> discover)
     {
         _isRevitRunning = isRevitRunning;
+        _discover = discover;
 
         ForgetCommand = new RelayCommand(Forget, () => CanForget);
         UndoCommand = new RelayCommand(Undo, () => CanUndo);
@@ -260,7 +271,7 @@ internal sealed class MainViewModel : ObservableObject
     {
         Installs.Clear();
 
-        foreach (RevitInstall install in RevitInstall.Discover())
+        foreach (RevitInstall install in _discover())
         {
             int count;
 
@@ -282,10 +293,20 @@ internal sealed class MainViewModel : ObservableObject
         Raise(nameof(CanUndo));
     }
 
-    /// <summary>Polled by the window, so the banner clears itself when Revit is closed.</summary>
+    /// <summary>
+    /// Polled by the window, so the banner clears itself when Revit is closed. A change also asks
+    /// WPF to re-query the commands: it only does that on its own after user input, and the timer
+    /// is not input, so Forget would stay disabled (or enabled) until the next click or key press.
+    /// </summary>
     public void RefreshRevitState()
     {
-        IsRevitRunning = _isRevitRunning();
+        bool running = _isRevitRunning();
+
+        if (running != IsRevitRunning)
+        {
+            IsRevitRunning = running;
+            CommandManager.InvalidateRequerySuggested();
+        }
     }
 
     private void Forget()
