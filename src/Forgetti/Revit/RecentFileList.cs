@@ -48,7 +48,7 @@ internal static class RecentFileList
             return 0;
         }
 
-        File.Copy(iniPath, BackupPathFor(iniPath), overwrite: true);
+        TakeBackup(iniPath);
         ini.Write(iniPath, kept);
         return removed;
     }
@@ -64,6 +64,35 @@ internal static class RecentFileList
         }
 
         File.Copy(backup, iniPath, overwrite: true);
+    }
+
+    /// <summary>
+    /// Copies the file to its backup and makes sure the backup is never left read-only. File.Copy
+    /// carries the ReadOnly attribute across, so a read-only Revit.ini would leave a read-only
+    /// backup that no later Clear could overwrite, even after the user made the file writable.
+    /// </summary>
+    private static void TakeBackup(string iniPath)
+    {
+        string backup = BackupPathFor(iniPath);
+
+        ClearReadOnly(backup);
+        File.Copy(iniPath, backup, overwrite: true);
+        ClearReadOnly(backup);
+    }
+
+    /// <summary>Drops the ReadOnly attribute, if the file exists and has it, and leaves the rest.</summary>
+    private static void ClearReadOnly(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return;
+        }
+
+        FileAttributes attributes = File.GetAttributes(path);
+        if ((attributes & FileAttributes.ReadOnly) != 0)
+        {
+            File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
+        }
     }
 
     /// <summary>

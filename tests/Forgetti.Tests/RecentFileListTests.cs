@@ -43,6 +43,12 @@ public sealed class RecentFileListTests : IDisposable
 
     public void Dispose()
     {
+        // A read-only file would stop the folder from being deleted.
+        foreach (string file in Directory.GetFiles(_folder))
+        {
+            File.SetAttributes(file, FileAttributes.Normal);
+        }
+
         Directory.Delete(_folder, recursive: true);
     }
 
@@ -108,6 +114,25 @@ public sealed class RecentFileListTests : IDisposable
 
         Assert.Equal(original, File.ReadAllBytes(path));
         Assert.Equal(3, RecentFileList.Count(path));
+    }
+
+    /// <summary>
+    /// A read-only Revit.ini cannot be cleared, which is fine, but the backup taken on the way
+    /// must not inherit the attribute, or every later Clear fails on it after the user has
+    /// made the file writable again.
+    /// </summary>
+    [Fact]
+    public void Clear_works_again_once_a_read_only_file_is_made_writable()
+    {
+        string path = WriteIni(Sample, RevitEncoding);
+        File.SetAttributes(path, FileAttributes.ReadOnly);
+
+        Assert.Throws<UnauthorizedAccessException>(() => RecentFileList.Clear(path));
+
+        File.SetAttributes(path, FileAttributes.Normal);
+
+        Assert.Equal(3, RecentFileList.Clear(path));
+        Assert.Equal(SampleCleared, File.ReadAllText(path, RevitEncoding));
     }
 
     [Fact]
