@@ -32,6 +32,11 @@ public sealed class RecentFileListTests : IDisposable
         "[Recent Workset List]\r\n" +
         "Config1=All\r\n";
 
+    /// <summary>A section with accented text, which only round-trips if the file's encoding is kept.</summary>
+    private const string AccentedDirectories =
+        "[Directories]\r\n" +
+        "ProjectPath=C:\\Biblioth\u00E8ques\\B\u00E2timent\r\n";
+
     private static readonly Encoding RevitEncoding = new UnicodeEncoding(bigEndian: false, byteOrderMark: true);
 
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "forgetti-tests-" + Guid.NewGuid().ToString("N"));
@@ -91,6 +96,38 @@ public sealed class RecentFileListTests : IDisposable
         byte[] bytes = File.ReadAllBytes(path);
         Assert.NotEqual(new byte[] { 0xEF, 0xBB, 0xBF }, new[] { bytes[0], bytes[1], bytes[2] });
         Assert.Equal(SampleCleared.Replace("\r\n", "\n"), Encoding.UTF8.GetString(bytes));
+    }
+
+    /// <summary>
+    /// A file with no mark that is valid UTF-8 must stay UTF-8, accented text included, so the
+    /// ANSI fallback below only ever applies to files UTF-8 cannot read.
+    /// </summary>
+    [Fact]
+    public void Clear_keeps_non_ascii_text_in_a_utf8_file_without_a_mark_as_utf8()
+    {
+        Encoding utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        string path = WriteIni(AccentedDirectories + Sample, utf8);
+
+        RecentFileList.Clear(path);
+
+        Assert.Equal(utf8.GetBytes(AccentedDirectories + SampleCleared), File.ReadAllBytes(path));
+    }
+
+    /// <summary>
+    /// Older tools and hand edits in Notepad can leave a Revit.ini as ANSI with no mark. Read as
+    /// UTF-8, its accented bytes would come back as replacement characters in sections this tool
+    /// promises not to touch.
+    /// </summary>
+    [Fact]
+    public void Clear_keeps_an_ansi_file_without_a_mark_as_ansi_byte_for_byte()
+    {
+        Encoding ansi = Encoding.GetEncoding(1252);
+        string path = WriteIni(AccentedDirectories + Sample, ansi);
+
+        int removed = RecentFileList.Clear(path);
+
+        Assert.Equal(3, removed);
+        Assert.Equal(ansi.GetBytes(AccentedDirectories + SampleCleared), File.ReadAllBytes(path));
     }
 
     [Fact]
