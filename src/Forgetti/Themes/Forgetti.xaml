@@ -10,8 +10,14 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
+  <!--
+    No Foreground here. An implicit TextBlock style in application resources also reaches the
+    TextBlocks that buttons and check boxes generate for their text, and a style setter outranks
+    the Foreground those controls hand down. With a Foreground setter the Forget label stayed
+    near-white on the lime accent in ink, and disabled labels never grayed out. TextBlocks in the
+    window inherit the Window's Foreground instead.
+  -->
   <Style TargetType="{x:Type TextBlock}">
-    <Setter Property="Foreground" Value="{DynamicResource Forgetti.Foreground}" />
     <Setter Property="FontFamily" Value="{DynamicResource Forgetti.FontFamily}" />
     <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
   </Style>
