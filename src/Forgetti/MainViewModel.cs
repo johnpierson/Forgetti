@@ -295,10 +295,20 @@ internal sealed class MainViewModel : ObservableObject
         Raise(nameof(CanUndo));
     }
 
-    /// <summary>Polled by the window, so the banner clears itself when Revit is closed.</summary>
+    /// <summary>
+    /// Polled by the window, so the banner clears itself when Revit is closed. A change also asks
+    /// WPF to re-query the commands: it only does that on its own after user input, and the timer
+    /// is not input, so Forget would stay disabled (or enabled) until the next click or key press.
+    /// </summary>
     public void RefreshRevitState()
     {
-        IsRevitRunning = _isRevitRunning();
+        bool running = _isRevitRunning();
+
+        if (running != IsRevitRunning)
+        {
+            IsRevitRunning = running;
+            CommandManager.InvalidateRequerySuggested();
+        }
     }
 
     private void Forget()

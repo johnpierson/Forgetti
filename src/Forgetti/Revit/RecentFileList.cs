@@ -11,7 +11,9 @@ namespace Forgetti.Revit;
 ///
 /// Revit writes this file as UTF-16 LE with a byte-order mark and CRLF line endings, and reads it
 /// back the same way. Whatever encoding and newline the file arrives with is what it is written
-/// back with. (The previous version of this tool silently rewrote the file as UTF-8, which Revit
+/// back with, including a file with no byte-order mark: that is kept as UTF-8 when it is valid
+/// UTF-8 and as the system ANSI code page when it is not, so accented text in other sections
+/// survives. (The previous version of this tool silently rewrote the file as UTF-8, which Revit
 /// tolerated but nobody intended.)
 ///
 /// Only the <c>File1=</c>, <c>File2=</c>, ... entries go. The section header stays, every other
@@ -48,7 +50,7 @@ internal static class RecentFileList
             return 0;
         }
 
-        File.Copy(iniPath, BackupPathFor(iniPath), overwrite: true);
+        TakeBackup(iniPath);
         ini.Write(iniPath, kept);
         return removed;
     }
@@ -64,6 +66,35 @@ internal static class RecentFileList
         }
 
         File.Copy(backup, iniPath, overwrite: true);
+    }
+
+    /// <summary>
+    /// Copies the file to its backup and makes sure the backup is never left read-only. File.Copy
+    /// carries the ReadOnly attribute across, so a read-only Revit.ini would leave a read-only
+    /// backup that no later Clear could overwrite, even after the user made the file writable.
+    /// </summary>
+    private static void TakeBackup(string iniPath)
+    {
+        string backup = BackupPathFor(iniPath);
+
+        ClearReadOnly(backup);
+        File.Copy(iniPath, backup, overwrite: true);
+        ClearReadOnly(backup);
+    }
+
+    /// <summary>Drops the ReadOnly attribute, if the file exists and has it, and leaves the rest.</summary>
+    private static void ClearReadOnly(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return;
+        }
+
+        FileAttributes attributes = File.GetAttributes(path);
+        if ((attributes & FileAttributes.ReadOnly) != 0)
+        {
+            File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
+        }
     }
 
     /// <summary>
@@ -98,6 +129,12 @@ internal static class RecentFileList
     /// <summary>The file as lines, remembering the encoding and newline it used.</summary>
     private sealed class IniText
     {
+        /// <summary>
+        /// UTF-8 that throws on bytes it cannot decode instead of replacing them with U+FFFD, so
+        /// a file that is not UTF-8 is noticed rather than quietly corrupted on the way back out.
+        /// </summary>
+        private static readonly Encoding StrictUtf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
         private IniText(IReadOnlyList<string> lines, Encoding encoding, string newline)
         {
             Lines = lines;
@@ -111,18 +148,24 @@ internal static class RecentFileList
 
         public string Newline { get; }
 
+        /// <summary>
+        /// A file with a byte-order mark keeps it: CurrentEncoding becomes the marked encoding, and
+        /// its preamble is what File.WriteAllText emits. A file with no mark is read as UTF-8 if it
+        /// is valid UTF-8, and otherwise as the system ANSI code page, which is what older tools
+        /// and Notepad leave behind. Either way it is written back the same way, with no mark.
+        /// </summary>
         public static IniText Read(string path)
         {
             string text;
             Encoding encoding;
 
-            // A file with no byte-order mark is read as UTF-8 and written back without one. A file
-            // with a mark keeps it: CurrentEncoding becomes the marked encoding, and its preamble
-            // is what File.WriteAllText emits.
-            using (StreamReader reader = new(path, new UTF8Encoding(false), detectEncodingFromByteOrderMarks: true))
+            try
             {
-                text = reader.ReadToEnd();
-                encoding = reader.CurrentEncoding;
+                text = ReadAll(path, StrictUtf8, out encoding);
+            }
+            catch (DecoderFallbackException)
+            {
+                text = ReadAll(path, Encoding.Default, out encoding);
             }
 
             string newline = text.Contains("\r\n") ? "\r\n" : "\n";
@@ -134,6 +177,20 @@ internal static class RecentFileList
         public void Write(string path, IReadOnlyList<string> lines)
         {
             File.WriteAllText(path, string.Join(Newline, lines), Encoding);
+        }
+
+        /// <summary>
+        /// Reads the whole file, using <paramref name="unmarked"/> only when there is no byte-order
+        /// mark, and reports the encoding that was actually used.
+        /// </summary>
+        private static string ReadAll(string path, Encoding unmarked, out Encoding encoding)
+        {
+            using (StreamReader reader = new(path, unmarked, detectEncodingFromByteOrderMarks: true))
+            {
+                string text = reader.ReadToEnd();
+                encoding = reader.CurrentEncoding;
+                return text;
+            }
         }
     }
 }
