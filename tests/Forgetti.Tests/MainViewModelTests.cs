@@ -68,6 +68,31 @@ public sealed class MainViewModelTests : IDisposable
         });
     }
 
+    /// <summary>
+    /// A restore while Revit is open is overwritten when Revit exits, so Undo has to wait like
+    /// Forget does. The button stays visible, because its Visibility is bound to CanUndo.
+    /// </summary>
+    [Fact]
+    public void Undo_is_disabled_but_still_offered_while_revit_is_running()
+    {
+        string path = WriteIni(Sample);
+        bool running = false;
+        MainViewModel viewModel = new(() => running, () => new RevitInstall[] { new("Revit 2026", path) });
+
+        viewModel.ForgetCommand.Execute(null);
+        Assert.Equal(0, RecentFileList.Count(path));
+        Assert.True(viewModel.UndoCommand.CanExecute(null));
+
+        running = true;
+        viewModel.RefreshRevitState();
+        Assert.False(viewModel.UndoCommand.CanExecute(null));
+        Assert.True(viewModel.CanUndo);
+
+        running = false;
+        viewModel.RefreshRevitState();
+        Assert.True(viewModel.UndoCommand.CanExecute(null));
+    }
+
     private string WriteIni(string text)
     {
         string path = Path.Combine(_folder, "Revit.ini");

@@ -187,7 +187,9 @@ internal sealed class MainViewModel : ObservableObject
         _discover = discover;
 
         ForgetCommand = new RelayCommand(Forget, () => CanForget);
-        UndoCommand = new RelayCommand(Undo, () => CanUndo);
+        // Gated on Revit like Forget: Revit rewrites Revit.ini when it exits, so a restore made
+        // while it is open would be lost. Not folded into CanUndo, which keeps the button visible.
+        UndoCommand = new RelayCommand(Undo, () => !IsRevitRunning && CanUndo);
         SelectAllCommand = new RelayCommand(() => SelectAll(true));
         SelectNoneCommand = new RelayCommand(() => SelectAll(false));
 
